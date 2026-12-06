@@ -15,6 +15,8 @@ const ExplosiveScript = preload("res://scripts/explosive.gd")
 const ParticleFX = preload("res://scripts/particle_fx.gd")
 const PauseMenuScript = preload("res://scripts/pause_menu.gd")
 const WEAPON_SHADER = preload("res://shaders/weapon_finish.gdshader")
+const VIEWMODEL_CORE_SHADER = preload("res://shaders/viewmodel_core.gdshader")
+const VIEWMODEL_BEAM_SHADER = preload("res://shaders/viewmodel_beam.gdshader")
 
 var pitch := 0.0
 var shots := 0
@@ -35,7 +37,7 @@ var held_prop: RigidBody3D
 var held_enemy: CharacterBody3D
 var gravity_beam: MeshInstance3D
 var beam_geometry: ImmediateMesh
-var beam_material: StandardMaterial3D
+var beam_material: ShaderMaterial
 var weapon_pivot: Node3D
 var muzzle_particles: GPUParticles3D
 var sway_phase := 0.0
@@ -89,15 +91,13 @@ func _build_player() -> void:
 	beam_geometry = ImmediateMesh.new()
 	gravity_beam = MeshInstance3D.new()
 	gravity_beam.mesh = beam_geometry
-	beam_material = StandardMaterial3D.new()
-	beam_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	beam_material.albedo_color = Color("42dfff")
-	beam_material.emission_enabled = true
-	beam_material.emission = Color("19bfff")
-	beam_material.emission_energy_multiplier = 2.0
+	beam_material = ShaderMaterial.new()
+	beam_material.shader = VIEWMODEL_BEAM_SHADER
+	beam_material.set_shader_parameter("beam_color", Color("42dfff"))
+	beam_material.set_shader_parameter("hot_color", Color("b9f7ff"))
 	gravity_beam.material_override = beam_material
 	gravity_beam.visible = false
-	add_child(gravity_beam)
+	viewmodel_camera.add_child(gravity_beam)
 
 func _build_viewmodel_viewport() -> void:
 	var overlay := CanvasLayer.new()
@@ -113,7 +113,16 @@ func _build_viewmodel_viewport() -> void:
 	viewmodel_viewport.transparent_bg = true
 	viewmodel_viewport.handle_input_locally = false
 	viewmodel_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	viewmodel_viewport.world_3d = get_viewport().world_3d
+	viewmodel_viewport.world_3d = World3D.new()
+	var viewmodel_environment := Environment.new()
+	viewmodel_environment.background_mode = Environment.BG_COLOR
+	viewmodel_environment.background_color = Color(0, 0, 0, 0)
+	viewmodel_environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	viewmodel_environment.ambient_light_color = Color("7f91a8")
+	viewmodel_environment.ambient_light_energy = 0.28
+	viewmodel_environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	viewmodel_environment.tonemap_white = 6.0
+	viewmodel_viewport.world_3d.environment = viewmodel_environment
 	container.add_child(viewmodel_viewport)
 	overlay.add_child(container)
 	viewmodel_camera = Camera3D.new()
@@ -128,11 +137,29 @@ func _build_viewmodel_viewport() -> void:
 	viewmodel_fill.name = "ViewmodelFillLight"
 	viewmodel_fill.position = Vector3(0.32, -0.12, -0.75)
 	viewmodel_fill.light_color = Color("a8e9ff")
-	viewmodel_fill.light_energy = 1.15
-	viewmodel_fill.omni_range = 4.0
+	viewmodel_fill.light_energy = 1.8
+	viewmodel_fill.omni_range = 5.0
 	viewmodel_fill.omni_attenuation = 1.25
 	viewmodel_fill.light_cull_mask = 2
 	viewmodel_camera.add_child(viewmodel_fill)
+	var viewmodel_key := OmniLight3D.new()
+	viewmodel_key.name = "ViewmodelKeyLight"
+	viewmodel_key.position = Vector3(-0.65, 0.72, -0.9)
+	viewmodel_key.light_color = Color("d8f3ff")
+	viewmodel_key.light_energy = 2.6
+	viewmodel_key.omni_range = 5.5
+	viewmodel_key.omni_attenuation = 1.1
+	viewmodel_key.light_cull_mask = 2
+	viewmodel_camera.add_child(viewmodel_key)
+	var viewmodel_rim := OmniLight3D.new()
+	viewmodel_rim.name = "ViewmodelRimLight"
+	viewmodel_rim.position = Vector3(0.75, -0.35, 0.15)
+	viewmodel_rim.light_color = Color("ff9a64")
+	viewmodel_rim.light_energy = 1.9
+	viewmodel_rim.omni_range = 4.0
+	viewmodel_rim.omni_attenuation = 1.35
+	viewmodel_rim.light_cull_mask = 2
+	viewmodel_camera.add_child(viewmodel_rim)
 
 func _set_viewmodel_layers(node: Node) -> void:
 	if node is VisualInstance3D:
@@ -143,7 +170,7 @@ func _set_viewmodel_layers(node: Node) -> void:
 func _build_gravity_gun_model() -> void:
 	weapon_pivot = Node3D.new()
 	weapon_pivot.name = "WeaponSwayPivot"
-	camera.add_child(weapon_pivot)
+	viewmodel_camera.add_child(weapon_pivot)
 	var body_material := ShaderMaterial.new()
 	body_material.shader = WEAPON_SHADER
 	body_material.set_shader_parameter("base_color", Color("263344"))
@@ -155,11 +182,10 @@ func _build_gravity_gun_model() -> void:
 	steel_material.albedo_color = Color("69777c")
 	steel_material.metallic = 0.83
 	steel_material.roughness = 0.27
-	var core_material := StandardMaterial3D.new()
-	core_material.albedo_color = Color("37dbff")
-	core_material.emission_enabled = true
-	core_material.emission = Color("19c8ff")
-	core_material.emission_energy_multiplier = 2.4
+	var core_material := ShaderMaterial.new()
+	core_material.shader = VIEWMODEL_CORE_SHADER
+	core_material.set_shader_parameter("core_color", Color("37dbff"))
+	core_material.set_shader_parameter("hot_color", Color("d9fbff"))
 	var body := _gun_box(Vector3(0.24, 0.2, 0.55), Vector3(0.32, -0.29, -0.58), body_material)
 	var receiver := _gun_box(Vector3(0.28, 0.24, 0.32), Vector3(0.32, -0.24, -0.91), body_material)
 	var grip := _gun_box(Vector3(0.17, 0.31, 0.2), Vector3(0.32, -0.51, -0.46), grip_material)
@@ -558,8 +584,8 @@ func _update_held_prop(delta: float) -> void:
 		held_enemy.velocity = Vector3.ZERO
 	beam_geometry.clear_surfaces()
 	beam_geometry.surface_begin(Mesh.PRIMITIVE_LINES, beam_material)
-	beam_geometry.surface_add_vertex(to_local(camera.global_position - direction * 0.7))
-	beam_geometry.surface_add_vertex(to_local(held_object.global_position))
+	beam_geometry.surface_add_vertex(gravity_beam.to_local(camera.global_position - direction * 0.7))
+	beam_geometry.surface_add_vertex(gravity_beam.to_local(held_object.global_position))
 	beam_geometry.surface_end()
 
 func _current_held_object() -> Node3D:
